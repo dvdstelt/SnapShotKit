@@ -1373,6 +1373,51 @@ public sealed class CanvasView : Decorator
         InvalidateVisual();
     }
 
+    /// <summary>Sets the canvas to a size typed in, held by one of the nine anchors, as one undoable step.</summary>
+    public void SetCanvasSize(int width, int height, int column, int row)
+    {
+        var current = CanvasRect();
+
+        Resize(current.Width == width && current.Height == height
+            ? null
+            : () => DocumentResize.Canvas(snapshot.Document, width, height, column, row));
+    }
+
+    /// <summary>Scales everything on the canvas until the canvas is the size typed in, as one undoable step.</summary>
+    public void SetImageSize(int width, int height, Resampling resampling)
+    {
+        var current = CanvasRect();
+
+        Resize(current.Width == width && current.Height == height
+            ? null
+            : () => DocumentResize.Image(snapshot.Document, width, height, resampling, snapshot.EmptySize));
+    }
+
+    /// <summary>
+    /// Makes a change of size, out of any mode that was negotiating one, or makes none when there is
+    /// nothing to change.
+    ///
+    /// A resize or a crop left open would go on offering the canvas it was opened on, and Enter
+    /// would put that back over the one just set.
+    /// </summary>
+    void Resize(Action? change)
+    {
+        CommitEdit();
+        CancelFrame();
+
+        if (change is null)
+        {
+            return;
+        }
+
+        BeforeChange?.Invoke();
+        change();
+        Changed?.Invoke();
+
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
     /// <summary>Whether a rectangle is the canvas the document already has, to the whole pixel it is kept in.</summary>
     bool SameAsCanvas(Rect rect)
     {

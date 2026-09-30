@@ -574,6 +574,17 @@ public sealed class ImageAnnotation : RectAnnotation
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CutBand>? Cuts { get; set; }
 
+    /// <summary>
+    /// How the picture's pixels are worked out when it is drawn at any size but its own, or null to
+    /// leave that to the renderer, as it was before this could be chosen.
+    ///
+    /// Chosen when the image is resized, and kept rather than applied then, because resizing does
+    /// not touch a pixel either: the picture is only drawn larger or smaller, and this says how. A
+    /// build that does not know about it draws the picture the way it always did.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Resampling? Resampling { get; set; }
+
     [JsonIgnore]
     public bool IsCapture => Source == Capture;
 
@@ -582,7 +593,8 @@ public sealed class ImageAnnotation : RectAnnotation
         Id = Id, X = X, Y = Y, Width = Width, Height = Height,
         Source = Source, FlipHorizontal = FlipHorizontal, FlipVertical = FlipVertical,
         Crop = Crop?.Copy(),
-        Cuts = Cuts?.Select(cut => cut.Copy()).ToList()
+        Cuts = Cuts?.Select(cut => cut.Copy()).ToList(),
+        Resampling = Resampling
     };
 
     /// <summary>A picture has no look to take on. Where it is and which way it faces are not style.</summary>
@@ -608,6 +620,24 @@ public sealed class CropArea
     public double Height { get; set; }
 
     public CropArea Copy() => new() { X = X, Y = Y, Width = Width, Height = Height };
+}
+
+/// <summary>
+/// How a picture drawn at a size other than its own gets its pixels.
+///
+/// Written out by name, like <see cref="CutAxis"/>, so the document says what it means.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Resampling>))]
+public enum Resampling
+{
+    /// <summary>Each pixel repeated or dropped whole. Hard edges stay hard, which suits pixel art and enlarging by whole steps.</summary>
+    Nearest,
+
+    /// <summary>Blended between the four nearest pixels. Soft, and quick.</summary>
+    Bilinear,
+
+    /// <summary>Blended across sixteen. The smoothest, and the best for text and photographs.</summary>
+    Bicubic
 }
 
 /// <summary>

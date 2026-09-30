@@ -178,6 +178,10 @@ public static class SnapshotRenderer
 
         void Pieces()
         {
+            using var resampled = image.Resampling is { } resampling
+                ? context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = ModeOf(resampling) })
+                : (IDisposable?)null;
+
             foreach (var (source, canvas) in layout.Pieces())
             {
                 context.DrawImage(bitmap, source, Placed(canvas));
@@ -201,6 +205,17 @@ public static class SnapshotRenderer
             Pieces();
         }
     }
+
+    /// <summary>
+    /// What the renderer calls each way of resampling. Skia draws the low setting as bilinear and
+    /// the high one as cubic.
+    /// </summary>
+    static BitmapInterpolationMode ModeOf(Resampling resampling) => resampling switch
+    {
+        Resampling.Nearest => BitmapInterpolationMode.None,
+        Resampling.Bilinear => BitmapInterpolationMode.LowQuality,
+        _ => BitmapInterpolationMode.HighQuality
+    };
 
     /// <summary>
     /// One annotation, wherever the image's origin has landed.
