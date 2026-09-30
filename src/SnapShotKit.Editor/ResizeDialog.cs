@@ -48,9 +48,9 @@ public static class ResizeDialog
 
     const double LabelWidth = 110;
 
-    static bool relative;
     static bool percent;
-    static bool proportional = true;
+    static bool canvasProportional;
+    static bool imageProportional = true;
     static Resampling resampling = Resampling.Bicubic;
 
     /// <summary>Asks, and returns what was chosen, or nothing if the dialog was cancelled or nothing would change.</summary>
@@ -212,74 +212,42 @@ public static class ResizeDialog
         return result;
     }
 
-    /// <summary>
-    /// The canvas half: a width and a height, whether they are added to the size it is now, and
-    /// the anchor.
-    /// </summary>
+    /// <summary>The canvas half: a width and a height in pixels, whether they keep to the canvas's proportions, and the anchor.</summary>
     /// <returns>The box to start typing in, and how to write the boxes out again from the size asked for.</returns>
     static (TextBox First, Action Refresh) FillCanvas(StackPanel options, PixelSize current, Func<PixelSize> wanted,
         Action<PixelSize> chosen, Action<int, int> anchored, int column, int row)
     {
         var anchor = new AnchorPicker(column, row);
-        var writing = false;
 
-        var (widthFrame, width) = SizeBox("px");
-        var (heightFrame, height) = SizeBox("px");
-
-        void Refresh()
-        {
-            var size = wanted();
-
-            writing = true;
-            try
-            {
-                width.Text = Signed(relative ? size.Width - current.Width : size.Width);
-                height.Text = Signed(relative ? size.Height - current.Height : size.Height);
-            }
-            finally
-            {
-                writing = false;
-            }
-
+        void Show(PixelSize size) =>
             anchor.Show(Math.Sign(size.Width - current.Width), Math.Sign(size.Height - current.Height));
-        }
 
-        string Signed(int value) => relative && value > 0 ? $"+{value}" : $"{value}";
-
-        void Typed()
+        var sides = new Sides(current, wanted, size =>
         {
-            if (writing)
-            {
-                return;
-            }
-
-            var size = wanted();
-            var across = Whole(width.Text) is { } w ? (relative ? current.Width + w : w) : size.Width;
-            var down = Whole(height.Text) is { } h ? (relative ? current.Height + h : h) : size.Height;
-
-            chosen(new PixelSize(across, down));
-            anchor.Show(Math.Sign(across - current.Width), Math.Sign(down - current.Height));
-        }
-
-        width.TextChanged += (_, _) => Typed();
-        height.TextChanged += (_, _) => Typed();
+            chosen(size);
+            Show(size);
+        }, () => false, () => canvasProportional);
 
         anchor.Chosen += anchored;
 
-        var tick = new Tickbox("Relative to the size it is now", relative, ticked =>
+        var keep = new Tickbox("Keep proportions", canvasProportional, ticked =>
         {
-            relative = ticked;
-            Refresh();
+            canvasProportional = ticked;
+            sides.Proportioned();
         });
 
-        options.Children.Add(Row("Width", widthFrame));
-        options.Children.Add(Row("Height", heightFrame));
-        options.Children.Add(Row(string.Empty, tick));
+        options.Children.Add(Row("Width", sides.WidthFrame));
+        options.Children.Add(Row("Height", sides.HeightFrame));
+        options.Children.Add(Row(string.Empty, keep));
         options.Children.Add(Row("Anchor", Blueprint.Wrap(anchor, drawFrame: false), top: true));
         options.Children.Add(Note("The anchor stays put and the canvas grows or shrinks away from it. "
             + "Nothing on it moves or is resampled, and space added is transparent."));
 
-        return (width, Refresh);
+        return (sides.Width, () =>
+        {
+            sides.Refresh();
+            Show(wanted());
+        });
     }
 
     /// <summary>
@@ -290,100 +258,20 @@ public static class ResizeDialog
     static (TextBox First, Action Refresh) FillImage(StackPanel options, PixelSize current, Func<PixelSize> wanted,
         Action<PixelSize> chosen)
     {
-        var writing = false;
-
-        var (widthFrame, width) = SizeBox(percent ? "%" : "px");
-        var (heightFrame, height) = SizeBox(percent ? "%" : "px");
-
-        void Write(TextBox box, int size, int whole)
-        {
-            writing = true;
-            try
-            {
-                box.Text = percent
-                    ? Math.Round(100.0 * size / whole, 2).ToString(CultureInfo.CurrentCulture)
-                    : $"{size}";
-            }
-            finally
-            {
-                writing = false;
-            }
-        }
-
-        void Refresh()
-        {
-            var size = wanted();
-            Write(width, size.Width, current.Width);
-            Write(height, size.Height, current.Height);
-
-            Unit(widthFrame, percent ? "%" : "px");
-            Unit(heightFrame, percent ? "%" : "px");
-        }
-
-        /// <summary>A side as typed, in pixels whichever way it was typed, or null while it is not a number yet.</summary>
-        int? Side(TextBox box, int whole) => percent
-            ? Fraction(box.Text) is { } share ? (int)Math.Round(whole * share / 100) : null
-            : Whole(box.Text);
-
-        void Typed(bool across)
-        {
-            if (writing)
-            {
-                return;
-            }
-
-            var size = wanted();
-
-            if (across && Side(width, current.Width) is { } typedWidth)
-            {
-                // The other side follows at the same proportion. Worked from the width typed rather
-                // than from the old height, so it never drifts however many times it is retyped.
-                var following = proportional ? (int)Math.Round((double)typedWidth * current.Height / current.Width) : size.Height;
-
-                chosen(new PixelSize(typedWidth, following));
-
-                if (proportional)
-                {
-                    Write(height, following, current.Height);
-                }
-            }
-            else if (!across && Side(height, current.Height) is { } typedHeight)
-            {
-                var following = proportional ? (int)Math.Round((double)typedHeight * current.Width / current.Height) : size.Width;
-
-                chosen(new PixelSize(following, typedHeight));
-
-                if (proportional)
-                {
-                    Write(width, following, current.Width);
-                }
-            }
-        }
-
-        width.TextChanged += (_, _) => Typed(across: true);
-        height.TextChanged += (_, _) => Typed(across: false);
+        var sides = new Sides(current, wanted, chosen, () => percent, () => imageProportional);
 
         var units = new Segmented(["Pixels", "Percent"], index =>
         {
             percent = index == 1;
-            Refresh();
+            sides.Refresh();
         });
 
         units.Select(percent ? 1 : 0);
 
-        var keep = new Tickbox("Keep proportions", proportional, ticked =>
+        var keep = new Tickbox("Keep proportions", imageProportional, ticked =>
         {
-            proportional = ticked;
-
-            // Ticked with the two sides out of step, the width wins, as it does when it is typed.
-            if (ticked)
-            {
-                var size = wanted();
-                var h = (int)Math.Round((double)size.Width * current.Height / current.Width);
-
-                chosen(new PixelSize(size.Width, h));
-                Refresh();
-            }
+            imageProportional = ticked;
+            sides.Proportioned();
         });
 
         var note = Note(string.Empty);
@@ -417,15 +305,155 @@ public static class ResizeDialog
         Explain();
 
         options.Children.Add(Row("Units", units));
-        options.Children.Add(Row("Width", widthFrame));
-        options.Children.Add(Row("Height", heightFrame));
+        options.Children.Add(Row("Width", sides.WidthFrame));
+        options.Children.Add(Row("Height", sides.HeightFrame));
         options.Children.Add(Row(string.Empty, keep));
         options.Children.Add(Row("Resampling", method));
         options.Children.Add(note);
         options.Children.Add(Note("Annotations are scaled with the pictures. The pictures keep every pixel they have, "
             + "so a resize can always be undone or reversed without loss."));
 
-        return (width, Refresh);
+        return (sides.Width, sides.Refresh);
+    }
+
+    /// <summary>
+    /// A width and a height, typed in pixels or as a percentage, the other following the one typed
+    /// when the proportions are kept.
+    ///
+    /// Whatever is written into a box from here is remembered, and a change to a box that leaves it
+    /// holding exactly that is not taken as typing. A flag set around the write is not enough: the
+    /// text box raises its change after the write has returned, not during it, so the flag is down
+    /// again by the time the change arrives. The side that had followed would then be read back as
+    /// if it had been typed, rounded, and the side really being typed would be rewritten from it
+    /// while it was still being typed.
+    /// </summary>
+    sealed class Sides
+    {
+        readonly PixelSize current;
+        readonly Func<PixelSize> wanted;
+        readonly Action<PixelSize> chosen;
+        readonly Func<bool> percent;
+        readonly Func<bool> proportional;
+
+        readonly Dictionary<TextBox, string> written = [];
+
+        public Sides(PixelSize current, Func<PixelSize> wanted, Action<PixelSize> chosen, Func<bool> percent, Func<bool> proportional)
+        {
+            this.current = current;
+            this.wanted = wanted;
+            this.chosen = chosen;
+            this.percent = percent;
+            this.proportional = proportional;
+
+            (WidthFrame, Width) = SizeBox(Unit);
+            (HeightFrame, Height) = SizeBox(Unit);
+
+            Width.TextChanged += (_, _) => Typed(across: true);
+            Height.TextChanged += (_, _) => Typed(across: false);
+        }
+
+        public Border WidthFrame { get; }
+
+        public Border HeightFrame { get; }
+
+        public TextBox Width { get; }
+
+        public TextBox Height { get; }
+
+        string Unit => percent() ? "%" : "px";
+
+        /// <summary>Writes both boxes out again from the size asked for, in whichever unit is chosen now.</summary>
+        public void Refresh()
+        {
+            var size = wanted();
+
+            Write(Width, size.Width, current.Width);
+            Write(Height, size.Height, current.Height);
+
+            ResizeDialog.Unit(WidthFrame, Unit);
+            ResizeDialog.Unit(HeightFrame, Unit);
+        }
+
+        /// <summary>
+        /// Brings the height into proportion with the width, when the proportions have just been
+        /// asked to be kept. The width wins, as it does when it is typed.
+        /// </summary>
+        public void Proportioned()
+        {
+            if (!proportional())
+            {
+                return;
+            }
+
+            var size = wanted();
+            var height = Follow(size.Width, current.Width, current.Height);
+
+            chosen(new PixelSize(size.Width, height));
+            Write(Height, height, current.Height);
+        }
+
+        void Write(TextBox box, int size, int whole) => Write(box, percent()
+            ? Math.Round(100.0 * size / whole, 2).ToString(CultureInfo.CurrentCulture)
+            : $"{size}");
+
+        void Write(TextBox box, string text)
+        {
+            written[box] = text;
+
+            if (box.Text != text)
+            {
+                box.Text = text;
+            }
+        }
+
+        /// <summary>A side as typed, in pixels whichever way it was typed, or null while it is not a number yet.</summary>
+        int? Side(TextBox box, int whole) => percent()
+            ? Fraction(box.Text) is { } share ? (int)Math.Round(whole * share / 100) : null
+            : Whole(box.Text);
+
+        /// <summary>The other side, at the proportion the canvas has now. Worked from the side typed, so it never drifts however often that is retyped.</summary>
+        static int Follow(int typed, int typedWhole, int otherWhole) =>
+            (int)Math.Round((double)typed * otherWhole / typedWhole);
+
+        void Typed(bool across)
+        {
+            var box = across ? Width : Height;
+
+            if (written.TryGetValue(box, out var text) && text == box.Text)
+            {
+                return;
+            }
+
+            written.Remove(box);
+
+            var size = wanted();
+            var (whole, otherWhole) = across ? (current.Width, current.Height) : (current.Height, current.Width);
+
+            if (Side(box, whole) is not { } typed)
+            {
+                return;
+            }
+
+            var other = proportional() ? Follow(typed, whole, otherWhole) : across ? size.Height : size.Width;
+
+            chosen(across ? new PixelSize(typed, other) : new PixelSize(other, typed));
+
+            if (!proportional())
+            {
+                return;
+            }
+
+            // The same percentage, as typed. Worked back from whole pixels it would come out a
+            // hair off, and 120.1 in one box beside 120.24 in the other reads as a mistake.
+            if (percent() && Fraction(box.Text) is { } share)
+            {
+                Write(across ? Height : Width, Math.Round(share, 2).ToString(CultureInfo.CurrentCulture));
+            }
+            else
+            {
+                Write(across ? Height : Width, other, otherWhole);
+            }
+        }
     }
 
     /// <summary>A whole number as typed, sign and all, or null while it is not one yet.</summary>
