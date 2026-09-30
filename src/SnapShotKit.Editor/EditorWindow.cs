@@ -531,7 +531,8 @@ public sealed class EditorWindow : Window
             MenuEntry.Item("Deselect", "Esc", () => canvas?.Select(null)),
             MenuEntry.Separator,
             MenuEntry.Item("Crop picture", "R", () => SetTool(EditorTool.Crop)),
-            MenuEntry.Item("Resize canvas", "C", () => SetTool(EditorTool.Canvas)),
+            MenuEntry.Item("Canvas size…", null, () => _ = ResizeAsync(ResizeKind.Canvas)),
+            MenuEntry.Item("Image size…", null, () => _ = ResizeAsync(ResizeKind.Image)),
             MenuEntry.Item("Fit canvas to pictures", null, FitCanvasToPictures),
             MenuEntry.Separator,
             MenuEntry.Item("Cut out a band", "X", () => SetTool(EditorTool.Cut)),
@@ -907,6 +908,36 @@ public sealed class EditorWindow : Window
     /// what is being negotiated.
     /// </summary>
     void FitCanvasToPictures() => canvas?.FitCanvasToPictures();
+
+    /// <summary>Asks for a new size for the canvas or the whole image, and makes it one undoable step.</summary>
+    async Task ResizeAsync(ResizeKind kind)
+    {
+        if (snapshot is null || canvas is null)
+        {
+            return;
+        }
+
+        var area = snapshot.Document.Canvas;
+        var request = await ResizeDialog.AskAsync(this, new PixelSize(area.Width, area.Height), kind);
+
+        if (request is null || canvas is null)
+        {
+            return;
+        }
+
+        switch (request)
+        {
+            case CanvasSizeRequest sized:
+                canvas.SetCanvasSize(sized.Width, sized.Height, sized.Column, sized.Row);
+                break;
+
+            case ImageSizeRequest scaled:
+                canvas.SetImageSize(scaled.Width, scaled.Height, scaled.Resampling);
+                break;
+        }
+
+        Report($"Resized to {request.Width} × {request.Height}");
+    }
 
     /// <summary>
     /// Takes a ready-made look, for the next annotation drawn and for the selected one.
