@@ -129,6 +129,9 @@ public static class Lucide
         + "M4,2 H8 A2,2 0 0 1 10,4 V8 A2,2 0 0 1 8,10 H4 A2,2 0 0 1 2,8 V4 A2,2 0 0 1 4,2 Z "
         + "M7,14 V15 A2,2 0 0 0 9,17 H10 M14,7 H15 A2,2 0 0 1 17,9 V10";
 
+    /// <summary>check. A box that is ticked.</summary>
+    public const string Check = "M20,6 L9,17 L4,12";
+
     /// <summary>
     /// Builds a glyph at a given size.
     ///
